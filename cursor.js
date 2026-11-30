@@ -4,39 +4,54 @@ class NeonCursor extends HTMLElement {
     if (window.__neonCursor) return;
     window.__neonCursor = true;
 
-    const SIZE = 28, STIFFNESS = 0.08, DAMPING = 0.82, HUE_SPEED = 1.5;
+    const SIZE = 64;          // đường kính hình tròn (px)
+    const STIFFNESS = 0.08;   // lực kéo về chuột (lớn = bám nhanh)
+    const DAMPING = 0.82;     // ma sát (nhỏ = trượt xa, quán tính nhiều)
+    const HUE_SPEED = 1.5;    // tốc độ đổi màu
 
-    const el = document.createElement('div');
-    Object.assign(el.style, {
+    // Ẩn con trỏ thật
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { cursor: none !important; }';
+    document.head.appendChild(style);
+    this._style = style;
+
+    // Hình tròn đặc, không viền, không glow
+    const ball = document.createElement('div');
+    Object.assign(ball.style, {
       position: 'fixed', top: '0', left: '0',
       width: SIZE + 'px', height: SIZE + 'px',
-      borderRadius: '50%', border: '2px solid #0ff',
-      pointerEvents: 'none', zIndex: '2147483647',
-      willChange: 'transform'
+      borderRadius: '50%',
+      background: '#0ff',
+      pointerEvents: 'none',
+      zIndex: '2147483647',
+      willChange: 'transform',
+      opacity: '0'
     });
-    document.body.appendChild(el);
-    this._el = el;
+    document.body.appendChild(ball);
+    this._ball = ball;
 
     let mx = innerWidth / 2, my = innerHeight / 2;
-    let x = mx, y = my, vx = 0, vy = 0, hue = 0, hover = 1;
+    let x = mx, y = my, vx = 0, vy = 0, hue = 0, shown = false;
 
-    this._move = e => { mx = e.clientX; my = e.clientY; };
-    this._over = e => { if (e.target.closest && e.target.closest('a, button, [role="button"]')) hover = 1.8; };
-    this._out = e => { if (e.target.closest && e.target.closest('a, button, [role="button"]')) hover = 1; };
+    this._move = e => {
+      mx = e.clientX; my = e.clientY;
+      if (!shown) { shown = true; x = mx; y = my; ball.style.opacity = '1'; }
+    };
+    this._leave = () => { ball.style.opacity = '0'; shown = false; };
     addEventListener('mousemove', this._move);
-    document.addEventListener('mouseover', this._over);
-    document.addEventListener('mouseout', this._out);
+    document.documentElement.addEventListener('mouseleave', this._leave);
 
     const tick = () => {
+      // Gia tốc tỉ lệ với khoảng cách + ma sát => quán tính
       vx = (vx + (mx - x) * STIFFNESS) * DAMPING;
       vy = (vy + (my - y) * STIFFNESS) * DAMPING;
-      x += vx; y += vy;
-      const scale = hover * (1 + Math.min(Math.hypot(vx, vy) / 50, 0.6));
+      x += vx;
+      y += vy;
+
       hue = (hue + HUE_SPEED) % 360;
-      const c = `hsl(${hue},100%,60%)`;
-      el.style.transform = `translate(${x - SIZE / 2}px, ${y - SIZE / 2}px) scale(${scale})`;
-      el.style.borderColor = c;
-      el.style.boxShadow = `0 0 8px ${c}, 0 0 20px ${c}, inset 0 0 8px ${c}`;
+      ball.style.transform = `translate(${x - SIZE / 2}px, ${y - SIZE / 2}px)`;
+      ball.style.background = `hsl(${hue}, 100%, 55%)`;
+
       this._raf = requestAnimationFrame(tick);
     };
     tick();
@@ -45,9 +60,9 @@ class NeonCursor extends HTMLElement {
   disconnectedCallback() {
     cancelAnimationFrame(this._raf);
     removeEventListener('mousemove', this._move);
-    document.removeEventListener('mouseover', this._over);
-    document.removeEventListener('mouseout', this._out);
-    if (this._el) this._el.remove();
+    document.documentElement.removeEventListener('mouseleave', this._leave);
+    if (this._ball) this._ball.remove();
+    if (this._style) this._style.remove();
     window.__neonCursor = false;
   }
 }
