@@ -4,6 +4,8 @@
   // ---------- Loại trừ nút (không hiện loading khi bấm vào các phần tử này) ----------
   // Thay bằng id thật của nút trong DOM (Inspect -> id dạng comp-xxxxxxx). Có thể thêm nhiều selector.
   const IGNORE_SELECTORS = ['#comp-mvp4nei2'];
+  // Khớp theo chữ trên nút (khi nút có id khác nhau ở mỗi page). Phải khớp TOÀN BỘ chữ, không phân biệt hoa thường.
+  const IGNORE_TEXTS = ['contact'];
   const IGNORE_WINDOW = 2000;    // ms bỏ qua loading sau khi bấm nút loại trừ
 
   // ---------- Thiết kế (px tính theo màn hình rộng BASE_WIDTH, tự scale theo màn hình thật) ----------
@@ -49,11 +51,23 @@
     document.addEventListener('click', e => {
       const t = e.target;
       if (!t || !t.closest) return;
-      for (let i = 0; i < IGNORE_SELECTORS.length; i++) {
-        let hit = null;
-        try { hit = t.closest(IGNORE_SELECTORS[i]); } catch (err) {}
-        if (hit) { skipUntil = Date.now() + IGNORE_WINDOW; break; }
+      let hit = false;
+
+      // Khớp theo selector
+      for (let i = 0; i < IGNORE_SELECTORS.length && !hit; i++) {
+        try { if (t.closest(IGNORE_SELECTORS[i])) hit = true; } catch (err) {}
       }
+
+      // Khớp theo chữ (đi ngược lên tối đa 5 lớp cha)
+      if (!hit) {
+        let el = t;
+        for (let n = 0; el && el !== document.body && n < 5 && !hit; n++, el = el.parentElement) {
+          const txt = (el.textContent || '').trim().toLowerCase();
+          if (txt && IGNORE_TEXTS.some(s => s.trim().toLowerCase() === txt)) hit = true;
+        }
+      }
+
+      if (hit) skipUntil = Date.now() + IGNORE_WINDOW;
     }, true);
 
     // ---------- Dựng màn loading ----------
