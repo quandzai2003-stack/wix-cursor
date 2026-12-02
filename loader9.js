@@ -1,12 +1,14 @@
 (function () {
-  const VERSION = 'loader9';
+  const VERSION = 'loader10';
 
   // ---------- Thiết kế (px tính theo màn hình rộng BASE_WIDTH, tự scale theo màn hình thật) ----------
   const BASE_WIDTH = 1920;
   const TITLE = 'loading';
-  const FONT_TITLE = 'Antipasto Pro Thin';     // tên font chữ "loading"
-  const FONT_PERCENT = 'Antipasto ExtraLight';  // tên font số % (KHÔNG có chữ Pro)
+  const FONT_TITLE = 'Antipasto Pro Thin';     // tên dự phòng cho chữ "loading"
+  const FONT_PERCENT = 'Antipasto ExtraLight';  // tên dự phòng cho số % (KHÔNG có chữ Pro)
   const FONT_GENERIC = '"Helvetica Neue",Helvetica,Arial,sans-serif'; // font dự phòng an toàn
+  const MARK_THIN = 'plfontthin';     // chữ mẫu trong footer, đặt font Thin
+  const MARK_EXTRA = 'plfontextra';   // chữ mẫu trong footer, đặt font Extra Light
   const TITLE_SIZE = 300;
   const TITLE_TOP = 150;
   const TITLE_LEFT = 50;
@@ -104,12 +106,32 @@
     setScale();
     addEventListener('resize', setScale);
 
-    // ---------- Font: dùng đúng font mà Wix đã nạp cho trang, không bao giờ rơi xuống "Antipasto Pro" ----------
+    // ---------- Font ----------
+    // Cách chính: đọc font THẬT mà Wix đang dùng cho hai chữ mẫu (plfontthin, plfontextra) nằm trong trang.
+    // Cách phụ: tìm theo tên trong các font Wix đã nạp. Cuối cùng: nhớ từ trang trước, rồi mới tới font dự phòng.
+    // Không bao giờ dùng họ font "Antipasto Pro" chung chung (bản demo có số bị thay bằng ô cảnh báo).
     const quote = (n) => '"' + n + '"';
-    const unique = (v, i, a) => a.indexOf(v) === i;
-    let fontKey = '';
-    const applyFonts = () => {
-      let faces = [];
+    const FONT_KEY = 'pl-fonts4';
+    let fontKey = '', fontTimer = null, fontTries = 0;
+
+    const readMarker = (text) => {
+      try {
+        if (!document.body) return null;
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        let n;
+        while ((n = w.nextNode())) {
+          const v = n.nodeValue;
+          if (v && v.trim() === text && n.parentElement) {
+            const cs = getComputedStyle(n.parentElement);
+            return { family: cs.fontFamily, weight: cs.fontWeight };
+          }
+        }
+      } catch (e) {}
+      return null;
+    };
+
+    const findByName = () => {
+      const faces = [];
       try {
         if (document.fonts && document.fonts.forEach) {
           document.fonts.forEach(f => {
@@ -118,42 +140,66 @@
           });
         }
       } catch (e) {}
-      let thin = null, extra = null;
-      if (faces.length) {
-        const t = faces.find(x => /thin/i.test(x.fam)) || faces.find(x => x.w === '100');
-        const e = faces.find(x => /extra[\s-]?light/i.test(x.fam) && !/pro/i.test(x.fam)) ||
-                  faces.find(x => /extra[\s-]?light/i.test(x.fam)) ||
-                  faces.find(x => x.w === '200');
-        thin = t ? t.fam : null;
-        extra = e ? e.fam : null;
-        try { sessionStorage.setItem('pl-fonts2', JSON.stringify({ thin: thin, extra: extra })); } catch (err) {}
-      } else {
-        try {
-          const saved = JSON.parse(sessionStorage.getItem('pl-fonts2') || 'null');
-          if (saved) { thin = saved.thin; extra = saved.extra; }
-        } catch (err) {}
-      }
-      const titleStack = [thin, FONT_TITLE].filter(Boolean).filter(unique).map(quote).join(',') + ',' + FONT_GENERIC;
-      const percentStack = [extra, FONT_PERCENT].filter(Boolean).filter(unique).map(quote).join(',') + ',' + FONT_GENERIC;
-      titleEl.style.fontFamily = titleStack;
-      percentEl.style.fontFamily = percentStack;
+      const t = faces.find(x => /thin/i.test(x.fam)) || faces.find(x => x.w === '100');
+      const e = faces.find(x => /extra[\s-]?light/i.test(x.fam) && !/pro/i.test(x.fam)) ||
+                faces.find(x => /extra[\s-]?light/i.test(x.fam)) ||
+                faces.find(x => x.w === '200');
+      return { thin: t ? t.fam : null, extra: e ? e.fam : null };
+    };
 
-      // Chủ động yêu cầu trình duyệt tải font (kể cả khi trang chưa dùng đến)
+    // Trả về true khi cả hai chữ mẫu đã được tìm thấy
+    const applyFonts = () => {
+      let saved = {};
+      try { saved = JSON.parse(sessionStorage.getItem(FONT_KEY) || '{}'); } catch (e) {}
+      const src = { thin: 'marker', extra: 'marker' };
+      let thin = readMarker(MARK_THIN);
+      let extra = readMarker(MARK_EXTRA);
+      const byName = findByName();
+      if (!thin && byName.thin) { thin = { family: quote(byName.thin), weight: '100' }; src.thin = 'name'; }
+      if (!extra && byName.extra) { extra = { family: quote(byName.extra), weight: '200' }; src.extra = 'name'; }
+      if (!thin && saved.thin) { thin = saved.thin; src.thin = 'cache'; }
+      if (!extra && saved.extra) { extra = saved.extra; src.extra = 'cache'; }
+      if (!thin) src.thin = 'none';
+      if (!extra) src.extra = 'none';
+      try {
+        if (thin) saved.thin = thin;
+        if (extra) saved.extra = extra;
+        sessionStorage.setItem(FONT_KEY, JSON.stringify(saved));
+      } catch (e) {}
+
+      titleEl.style.fontFamily = (thin ? thin.family : quote(FONT_TITLE)) + ',' + FONT_GENERIC;
+      titleEl.style.fontWeight = thin ? thin.weight : '100';
+      percentEl.style.fontFamily = (extra ? extra.family : quote(FONT_PERCENT)) + ',' + FONT_GENERIC;
+      percentEl.style.fontWeight = extra ? extra.weight : '200';
+
+      // Chủ động yêu cầu trình duyệt tải font (kể cả khi chưa dùng đến)
       try {
         if (document.fonts && document.fonts.load) {
-          if (thin) document.fonts.load('100 100px ' + quote(thin), 'loading');
-          if (extra) document.fonts.load('200 100px ' + quote(extra), '0123456789%');
+          if (thin) document.fonts.load(thin.weight + ' 100px ' + thin.family, 'loading');
+          if (extra) document.fonts.load(extra.weight + ' 100px ' + extra.family, '0123456789%');
         }
       } catch (err) {}
 
-      const key = (thin || '-') + '|' + (extra || '-');
+      const key = src.thin + '/' + src.extra + '|' + (thin ? thin.family : '') + '|' + (extra ? extra.family : '');
       if (key !== fontKey) {
         fontKey = key;
-        log('fonts: title=' + (thin || 'none (using ' + FONT_TITLE + ')') +
-            ' percent=' + (extra || 'none (using ' + FONT_PERCENT + ')'));
+        log('fonts: title=' + src.thin + (thin ? ' [' + thin.family.slice(0, 28) + ']' : '') +
+            ' percent=' + src.extra + (extra ? ' [' + extra.family.slice(0, 28) + ']' : ''));
       }
+      return src.thin === 'marker' && src.extra === 'marker';
     };
-    applyFonts(); // chạy sớm để font được tải và lưu đệm cho lần chuyển trang sau
+
+    // Chữ mẫu có thể xuất hiện muộn hơn script, nên thử lại vài lần
+    const startFontPoll = () => {
+      clearInterval(fontTimer);
+      fontTries = 0;
+      fontTimer = setInterval(() => {
+        fontTries++;
+        if (applyFonts() || fontTries > 30) clearInterval(fontTimer);
+      }, 250);
+    };
+    applyFonts();
+    startFontPoll();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(applyFonts);
 
     // Số phần trăm chạy dần lên khoảng 92%, rồi nhảy 100% khi trang xong
@@ -262,6 +308,7 @@
       if (!overlay.isConnected) document.documentElement.appendChild(overlay);
       setScale();
       applyFonts();
+      startFontPoll();
       startPct(fromPct);
       initMotion(motion);
       paint();
